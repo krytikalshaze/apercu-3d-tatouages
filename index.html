@@ -2,69 +2,172 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aperçu 3D des tatouages</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
 <style>
-  body { margin: 0; font: 14px system-ui, sans-serif; background: #2b2b2e; color: #eee; display: flex; height: 100vh; }
-  #panneau { width: 300px; padding: 14px; overflow: auto; background: #1e1e21; box-sizing: border-box; }
-  #vue { flex: 1; position: relative; }
-  h1 { font-size: 17px; margin: 0 0 10px; }
-  h2 { font-size: 13px; margin: 16px 0 6px; color: #aaa; text-transform: uppercase; letter-spacing: .04em; }
-  label { display: block; margin: 6px 0 2px; }
-  select, button { font: inherit; width: 100%; padding: 4px; }
-  input[type=file] { width: 100%; font-size: 12px; }
-  .ligne { display: flex; gap: 4px; align-items: center; }
-  .ligne input { flex: 1; }
-  .ligne button { width: auto; padding: 2px 8px; }
-  .vues { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-  .vues button { padding: 4px 2px; font-size: 12px; }
-  p.aide { color: #999; font-size: 12px; line-height: 1.4; }
+  /* Atelier sombre : panneau d'étapes à gauche, scène 3D à droite ; encre bleue pour l'action principale */
+  :root {
+    --fond: #0f1116; --panneau: #161921; --carte: #1d212b; --carte-h: #252a36; --trait: #2b303c;
+    --texte: #e9ebf1; --doux: #9aa1b2; --encre: #6cb2ff; --encre-fonce: #0d2440; --alerte: #f0b35a;
+    --titre: "Space Grotesk", system-ui, sans-serif; --corps: "Inter", system-ui, sans-serif;
+    --rayon: 10px; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.45 var(--corps); background: var(--fond); color: var(--texte); display: flex; }
+  button, select, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--encre); outline-offset: 2px; }
+
+  #panneau { width: 360px; flex: none; overflow: auto; background: var(--panneau); border-right: 1px solid var(--trait);
+    padding: 20px 18px 28px; display: flex; flex-direction: column; gap: 22px; }
+  .marque h1 { font: 700 20px/1.15 var(--titre); margin: 0; letter-spacing: -.01em; }
+  .marque p { margin: 4px 0 0; color: var(--doux); }
+
+  .etape { display: flex; flex-direction: column; gap: 10px; }
+  .etape h2 { display: flex; align-items: center; gap: 10px; margin: 0; font: 600 15px var(--titre); }
+  .num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px;
+    background: var(--encre-fonce); color: var(--encre); border: 1px solid #24476f; }
+  .aide { margin: 0; color: var(--doux); font-size: 12.5px; }
+  .aide b { color: var(--texte); font-weight: 600; }
+
+  /* boutons */
+  button { cursor: pointer; border: 1px solid var(--trait); background: var(--carte); border-radius: 8px; padding: 8px 12px; transition: background .15s, border-color .15s; }
+  button:hover { background: var(--carte-h); border-color: #3a4150; }
+  .principal { background: var(--encre); color: #06182c; border-color: var(--encre); font-weight: 600; padding: 11px 14px; }
+  .principal:hover { background: #8cc3ff; border-color: #8cc3ff; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--fond); border: 1px solid var(--trait); border-radius: var(--rayon); }
+  .seg button { border: 0; background: transparent; color: var(--doux); padding: 7px; }
+  .seg button.on { background: var(--carte-h); color: var(--texte); font-weight: 600; }
+
+  /* teintes de peau */
+  .peaux { display: flex; gap: 8px; align-items: center; }
+  .peaux span { color: var(--doux); font-size: 12.5px; margin-right: 4px; }
+  .peaux button { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 2px solid transparent; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+  .peaux button.on { border-color: var(--encre); box-shadow: 0 0 0 2px var(--panneau) inset; }
+
+  /* cases de tatouage */
+  .cases { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .case { position: relative; display: flex; gap: 7px; align-items: center; padding: 7px; min-width: 0; text-align: left;
+    background: var(--carte); border: 1px dashed #3a4150; border-radius: var(--rayon); cursor: pointer; transition: border-color .15s, background .15s; }
+  .case:hover, .case.survol { border-color: var(--encre); background: var(--carte-h); }
+  .case.pleine { border-style: solid; }
+  .case.actif { border-color: var(--encre); box-shadow: 0 0 0 1px var(--encre); }
+  .vignette { width: 34px; height: 34px; flex: none; border-radius: 6px; display: grid; place-items: center; color: var(--doux); font-size: 20px;
+    background: repeating-conic-gradient(#2a2f3a 0 25%, #222631 0 50%) 0 0 / 10px 10px; overflow: hidden; }
+  .vignette img { width: 100%; height: 100%; object-fit: contain; }
+  .case .txt { min-width: 0; display: flex; flex-direction: column; }
+  .case b { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .case small { color: var(--doux); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .case .retirer { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 11px; line-height: 1; display: none; }
+  .case.pleine .retirer { display: block; }
+  .ajout { display: flex; gap: 6px; }
+  .ajout select { flex: 1; min-width: 0; }
+
+  /* champs */
+  select, input[type=text], #pack { width: 100%; background: var(--fond); border: 1px solid var(--trait); border-radius: 8px; padding: 8px 10px; }
+  .champ { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--doux); }
+  .curseurs { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: var(--carte); border-radius: var(--rayon); }
+  .curseur { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 12.5px; }
+  .curseur label { color: var(--doux); }
+  .curseur output { font-variant-numeric: tabular-nums; color: var(--texte); }
+  .curseur input { grid-column: 1 / -1; width: 100%; accent-color: var(--encre); margin: 0; }
+  .boutons { display: flex; gap: 6px; flex-wrap: wrap; }
+  .boutons > * { flex: 1; }
+  pre#xml { margin: 0; font: 11.5px/1.5 ui-monospace, Consolas, monospace; background: var(--fond); border: 1px solid var(--trait);
+    border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; color: #b8c2d6; }
+  details { border-top: 1px solid var(--trait); padding-top: 14px; }
+  summary { cursor: pointer; font: 600 13px var(--titre); color: var(--doux); }
+  details[open] summary { margin-bottom: 10px; }
+
+  /* scène 3D */
+  #vue { flex: 1; position: relative; min-width: 0; background: radial-gradient(ellipse at 50% 40%, #232836, var(--fond) 70%); }
+  #vue canvas { display: block; }
+  .barre { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 28px); }
+  .groupe { display: flex; gap: 2px; padding: 3px; background: rgba(22,25,33,.85); backdrop-filter: blur(6px); border: 1px solid var(--trait); border-radius: var(--rayon); }
+  .groupe button { border: 0; background: transparent; padding: 6px 10px; font-size: 12.5px; color: var(--doux); }
+  .groupe button:hover { color: var(--texte); background: var(--carte-h); }
+  .souris { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 2; color: var(--doux); font-size: 12px;
+    background: rgba(22,25,33,.8); padding: 6px 12px; border-radius: 999px; white-space: nowrap; pointer-events: none; }
+  .accueil { position: absolute; bottom: 52px; left: 50%; transform: translateX(-50%); z-index: 1; pointer-events: none; text-align: center;
+    background: rgba(22,25,33,.9); border: 1px solid #24476f; padding: 10px 16px; border-radius: 12px; width: max-content; max-width: calc(100% - 28px); }
+  .accueil b { font-family: var(--titre); font-size: 15px; }
+  body.a-tatouage .accueil { display: none; }
+
+  @media (max-width: 760px) {
+    body { flex-direction: column; height: auto; }
+    #vue { flex: none; height: 58vh; order: -1; }
+    #panneau { width: auto; border-right: 0; border-top: 1px solid var(--trait); overflow: visible; }
+    .souris { display: none; }
+    .accueil { bottom: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
 <div id="panneau">
-  <h1>Aperçu 3D des tatouages</h1>
-  <label>Personnage <select id="genre"><option>Homme</option><option>Femme</option></select></label>
-  <label>Teinte de peau <select id="teinte">
-    <option value="1,1,1">1 claire</option><option value="0.86,0.72,0.6">2 mate</option>
-    <option value="0.62,0.46,0.35">3 brune</option><option value="0.4,0.28,0.21">4 foncée</option></select></label>
+  <header class="marque">
+    <h1>Aperçu 3D des tatouages</h1>
+    <p>Pose tes tatouages sur le perso GTA, règle-les, puis exporte la ressource FiveM.</p>
+  </header>
 
-  <h2>Vue</h2>
-  <div class="vues">
-    <button data-vue="region:tout">Tout</button><button data-vue="region:tete">Tête</button><button data-vue="region:haut">Haut du corps</button><button data-vue="region:jambes">Jambes</button>
-    <button data-vue="angle:face">Face</button><button data-vue="angle:dos">Dos</button><button data-vue="angle:gauche">Côté G</button><button data-vue="angle:droite">Côté D</button>
-  </div>
+  <section class="etape">
+    <h2><span class="num">1</span>Personnage</h2>
+    <div class="seg" id="seg-genre"><button data-genre="Homme" class="on">Homme</button><button data-genre="Femme">Femme</button></div>
+    <select id="genre" hidden><option>Homme</option><option>Femme</option></select>
+    <div class="peaux" id="peaux"><span>Peau</span></div>
+    <select id="teinte" hidden>
+      <option value="1,1,1">Claire</option><option value="0.86,0.72,0.6">Mate</option>
+      <option value="0.62,0.46,0.35">Brune</option><option value="0.4,0.28,0.21">Foncée</option></select>
+  </section>
 
-  <h2>Modèles sans miroir (PNG par zone)</h2>
-  <div id="zones"></div>
-  <label>Ajouter un tatouage sur la même zone</label>
-  <div class="ligne"><select id="nzone"></select><button id="ajout">+ Ajouter</button></div>
+  <section class="etape">
+    <h2><span class="num">2</span>Tes tatouages</h2>
+    <p class="aide">Glisse un PNG sur une zone, ou clique dessus pour le choisir. Image du tatouage seul, ou PNG exporté d'un modèle sans miroir.</p>
+    <div id="zones" class="cases"></div>
+    <div class="ajout"><select id="nzone" aria-label="Zone du tatouage en plus"></select><button id="ajout">+ Ajouter</button></div>
+    <p class="aide">Plusieurs tatouages sur une même zone (ex. dos + torse) : choisis la zone puis <b>+ Ajouter</b>.</p>
+  </section>
 
-  <h2>Placement</h2>
-  <label>Tatouage à régler <select id="zr"></select></label>
-  <label>Gauche / droite <input type="range" id="px" min="0" max="1" step="0.001"></label>
-  <label>Haut / bas <input type="range" id="py" min="0" max="1" step="0.001"></label>
-  <label>Taille <input type="range" id="ps" min="0.05" max="1.5" step="0.005"></label>
-  <label>Étirer en largeur <input type="range" id="pex" min="0.2" max="3" step="0.01"></label>
-  <label>Étirer en hauteur <input type="range" id="pey" min="0.2" max="3" step="0.01"></label>
-  <label>Rotation <input type="range" id="pr" min="-180" max="180" step="1"></label>
-  <button id="raz">Remettre à zéro</button>
-  <p class="aide">Double-clic sur le corps : le tatouage sélectionné (ou le premier de la zone touchée) vient se centrer là.</p>
-  <label>Valeurs pour overlays.xml</label>
-  <pre id="xml" style="font-size:12px;background:#111;padding:6px;white-space:pre-wrap;margin:0"></pre>
+  <section class="etape">
+    <h2><span class="num">3</span>Placement</h2>
+    <label class="champ">Tatouage à régler <select id="zr"></select></label>
+    <p class="aide"><b>Double-clic sur le corps</b> : le tatouage vient se centrer à cet endroit.</p>
+    <div class="curseurs">
+      <div class="curseur"><label for="px">Gauche / droite</label><output for="px"></output><input type="range" id="px" min="0" max="1" step="0.001"></div>
+      <div class="curseur"><label for="py">Haut / bas</label><output for="py"></output><input type="range" id="py" min="0" max="1" step="0.001"></div>
+      <div class="curseur"><label for="ps">Taille</label><output for="ps"></output><input type="range" id="ps" min="0.05" max="1.5" step="0.005"></div>
+      <div class="curseur"><label for="pex">Étirer en largeur</label><output for="pex"></output><input type="range" id="pex" min="0.2" max="3" step="0.01"></div>
+      <div class="curseur"><label for="pey">Étirer en hauteur</label><output for="pey"></output><input type="range" id="pey" min="0.2" max="3" step="0.01"></div>
+      <div class="curseur"><label for="pr">Rotation</label><output for="pr"></output><input type="range" id="pr" min="-180" max="180" step="1"></div>
+    </div>
+    <div class="boutons"><button id="raz" title="Le tatouage couvre toute la zone, comme un PNG exporté d'un modèle sans miroir">Remettre à zéro</button></div>
+    <label class="champ">Valeurs pour overlays.xml <pre id="xml"></pre></label>
+  </section>
 
-  <h2>Exporter pour FiveM</h2>
-  <label>Nom du pack <input id="pack" value="mes_tatouages" style="width:100%;box-sizing:border-box;font:inherit;padding:4px"></label>
-  <button id="exporter" style="margin-top:6px">Télécharger la ressource FiveM (.zip)</button>
-  <button id="exporterRP" style="margin-top:6px" title="Pour les serveurs où l'on colle le lien d'une image : PNG recadrés + fiche des valeurs">Export serveur RP (PNG + valeurs)</button>
-  <p class="aide" id="exp-info">Exporte les tatouages des zones ci-dessus, pour le personnage choisi, avec leur placement.</p>
+  <section class="etape">
+    <h2><span class="num">4</span>Exporter</h2>
+    <label class="champ">Nom du pack (lettres, chiffres, _) <input id="pack" value="mes_tatouages" spellcheck="false"></label>
+    <button id="exporter" class="principal">Télécharger la ressource FiveM (.zip)</button>
+    <button id="exporterRP" title="Pour les serveurs où l'on colle le lien d'une image : PNG recadrés + fiche des valeurs">Export serveur RP (PNG + valeurs)</button>
+    <p class="aide" id="exp-info">Exporte tous les tatouages chargés, pour le personnage choisi, avec leur placement. Le zip s'envoie tel quel au dev du serveur.</p>
+  </section>
 
-  <h2>Anciens modèles (avec miroir)</h2>
-  <div id="complets"></div>
-
-  <p class="aide">Mets un PNG dans la case de sa zone : soit le PNG exporté par le script 4 (laisse alors le placement à zéro), soit directement l'image du tatouage (règle-la avec les curseurs).<br>
-  Souris : clic gauche pour tourner, molette pour zoomer vers la souris, clic droit pour déplacer. Les boutons « Vue » recadrent d'un clic.</p>
+  <details>
+    <summary>Anciens modèles (avec effet miroir)</summary>
+    <p class="aide" style="margin-bottom:10px">PNG d'un modèle de <b>modeles-tatouage</b> : le même dessin apparaît sur les deux bras.</p>
+    <div id="complets" class="cases"></div>
+  </details>
 </div>
-<div id="vue"></div>
+<div id="vue">
+  <div class="barre">
+    <div class="groupe" aria-label="Cadrage"><button data-vue="region:tout">Tout</button><button data-vue="region:tete">Tête</button><button data-vue="region:haut">Haut</button><button data-vue="region:jambes">Jambes</button></div>
+    <div class="groupe" aria-label="Angle"><button data-vue="angle:face">Face</button><button data-vue="angle:dos">Dos</button><button data-vue="angle:gauche">Gauche</button><button data-vue="angle:droite">Droite</button></div>
+  </div>
+  <div class="accueil"><b>Ajoute un tatouage</b><br><span class="aide">Glisse ton image sur une zone, à l'étape 2.</span></div>
+  <div class="souris">Clic gauche : tourner · Molette : zoom · Clic droit : déplacer · Double-clic : placer</div>
+</div>
 
 <script type="importmap">{ "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -186,16 +289,32 @@ document.querySelectorAll("[data-vue]").forEach(bt => bt.onclick = () => {
   const [k, v] = bt.dataset.vue.split(":"); vueAct[k] = v; cadrer();
 });
 
-function caseFichier(parent, nom, cible, quandCharge) {
+// Case d'une zone : clic ou glisser-déposer pour charger un PNG ; une case remplie se sélectionne pour le placement
+function caseFichier(parent, nom, cible, quandCharge, k) {
   const div = document.createElement("div");
-  div.innerHTML = `<label>${nom}</label><div class="ligne"><input type="file" accept="image/png,image/*"><button title="Retirer">✕</button></div>`;
-  const [entree, bouton] = div.querySelectorAll("input,button");
-  entree.onchange = () => {
-    const f = entree.files[0]; if (!f) return;
+  div.className = "case"; div.tabIndex = 0; if (k != null) div.dataset.k = k;
+  div.innerHTML = `<input type="file" accept="image/png,image/*" hidden><div class="vignette">+</div><div class="txt"><b></b><small>Glisse un PNG ici</small></div><button class="retirer" title="Retirer">✕</button>`;
+  div.querySelector("b").textContent = nom;
+  const entree = div.querySelector("input"), bouton = div.querySelector("button"), vignette = div.querySelector(".vignette"), etat = div.querySelector("small");
+  const vider = () => { entree.value = ""; cible.value = vide; div.classList.remove("pleine"); vignette.textContent = "+"; etat.textContent = "Glisse un PNG ici"; };
+  const charger = f => {
+    if (!f || !f.type.startsWith("image/")) return alert("Choisis une image (PNG de préférence).");
     const url = URL.createObjectURL(f); cible.value = texture(url, true);
+    div.classList.add("pleine"); document.body.classList.add("a-tatouage");
+    vignette.replaceChildren(Object.assign(new Image(), { src: url, alt: "" })); etat.textContent = f.name;
     if (quandCharge) { const im = new Image(); im.onload = () => quandCharge(im.naturalHeight / im.naturalWidth); im.src = url; }
   };
-  bouton.onclick = () => { entree.value = ""; cible.value = vide; };
+  entree.onchange = () => charger(entree.files[0]);
+  div.onclick = ev => {
+    if (ev.target == bouton || ev.target == entree) return;
+    if (k != null && div.classList.contains("pleine") && !vignette.contains(ev.target)) { zsel.value = k; appliquer(k); return; } // case remplie : la régler (la vignette remplace l'image)
+    entree.click();
+  };
+  div.onkeydown = ev => { if (ev.key == "Enter" || ev.key == " ") { ev.preventDefault(); div.click(); } };
+  div.ondragover = ev => { ev.preventDefault(); div.classList.add("survol"); };
+  div.ondragleave = () => div.classList.remove("survol");
+  div.ondrop = ev => { ev.preventDefault(); div.classList.remove("survol"); charger(ev.dataTransfer.files[0]); };
+  bouton.onclick = vider;
   parent.appendChild(div);
 }
 
@@ -220,13 +339,17 @@ function appliquer(k) {
   zp.value[k].set(i >= 2 ? 1 - e.x : e.x, 1 - e.y, e.s * e.ex * kx, e.s * e.asp * e.ey * ky);
   zr.value[k] = e.r;
   if (k == zsel.value) {
+    document.querySelectorAll(".case[data-k]").forEach(c => c.classList.toggle("actif", c.dataset.k == k));
     el("px").value = e.x; el("py").value = e.y; el("ps").value = e.s; el("pex").value = e.ex; el("pey").value = e.ey; el("pr").value = e.r;
     const [sx, sy] = echelle(e);
     const g = (i >= 2 ? 1 - e.x : e.x) - e.s * e.ex * kx / 2, couture = g < 0 || g + e.s * e.ex * kx > 1;
     el("xml").textContent = `<uvPos x="${r3(e.x)}" y="${r3(e.y)}" />\n<scale x="${r3(sx)}" y="${r3(sy)}" />\n<rotation value="${Math.round(e.r)}" />\n<zone>${XML[i]}</zone>`
       + (couture ? `\n\n⚠ Passe sur la couture de la zone : ${e.r ? "remets la rotation à 0, sinon il sera coupé au milieu en jeu." : "l'export le coupera en 2 morceaux (_a, _b) pour qu'il ne soit pas coupé en jeu."}` : "");
+    sorties();
   }
 }
+const FORMATS = { px: v => Math.round(v * 100) + " %", py: v => Math.round(v * 100) + " %", ps: v => (+v).toFixed(2), pex: v => "×" + (+v).toFixed(2), pey: v => "×" + (+v).toFixed(2), pr: v => v + "°" };
+const sorties = () => { for (const id in FORMATS) document.querySelector(`output[for=${id}]`).textContent = FORMATS[id](el(id).value); };
 zsel.onchange = () => appliquer(+zsel.value);
 for (const [id, cle] of [["px", "x"], ["py", "y"], ["ps", "s"], ["pex", "ex"], ["pey", "ey"], ["pr", "r"]])
   el(id).oninput = () => { slots[zsel.value].etat[cle] = +el(id).value; appliquer(+zsel.value); };
@@ -241,7 +364,7 @@ function ajouterSlot(zone) {
     const e = slots[k].etat; e.asp = asp; zsel.value = k;
     if (Math.abs(asp - 1) > 0.01 && e.s == zoneEntiere(zone).s) e.s *= 0.4; // une image non carrée = un tatouage seul, pas un export de zone
     appliquer(k);
-  });
+  }, k);
   appliquer(k);
   return true;
 }
@@ -484,6 +607,17 @@ for (const p in PARTIES) caseFichier(document.getElementById("complets"), PARTIE
 
 document.getElementById("genre").onchange = e => afficher(e.target.value);
 document.getElementById("teinte").onchange = e => teinte.value.set(...e.target.value.split(",").map(Number));
+document.querySelectorAll("#seg-genre button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#seg-genre button").forEach(x => x.classList.toggle("on", x == b));
+  el("genre").value = b.dataset.genre; el("genre").dispatchEvent(new Event("change"));
+});
+[...el("teinte").options].forEach((o, i) => {
+  const b = Object.assign(document.createElement("button"), { title: o.text, className: i ? "" : "on" });
+  b.setAttribute("aria-label", "Peau " + o.text.toLowerCase());
+  b.style.background = `rgb(${o.value.split(",").map((v, c) => Math.round(v * [228, 186, 156][c])).join(",")})`; // teinte appliquée à une peau claire, comme sur le modèle
+  b.onclick = () => { el("peaux").querySelectorAll("button").forEach(x => x.classList.toggle("on", x == b)); el("teinte").value = o.value; el("teinte").dispatchEvent(new Event("change")); };
+  el("peaux").append(b);
+});
 taille(); afficher("Homme");
 rendu.setAnimationLoop(() => rendu.render(scene, camera));
 window.__apercu = { aExporter, scene, slotTex, slots, complet, THREE, texture, appliquer, ajouterSlot };
