@@ -15,6 +15,7 @@
     --rayon: 10px; color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; } /* sinon display:flex des .champ / .ligne l'emporte */
   html, body { height: 100%; }
   body { margin: 0; font: 14px/1.45 var(--corps); background: var(--fond); color: var(--texte); display: flex; }
   button, select, input { font: inherit; color: inherit; }
@@ -118,7 +119,9 @@
       <div class="champ">Placer sur
         <div class="boutons" id="presets"></div>
       </div>
-      <p class="aide">Ou <b>double-clic sur le vêtement</b> à l'endroit voulu (pour le perso affiché).</p>
+      <p class="aide"><b>Attrape le calque sur le vêtement et fais-le glisser</b>, ou double-clic à l'endroit voulu (pour le perso affiché).</p>
+      <div class="curseur"><label for="c-x">Gauche / droite</label><output for="c-x"></output><input type="range" id="c-x" min="0" max="1" step="0.001"></div>
+      <div class="curseur"><label for="c-y">Haut / bas</label><output for="c-y"></output><input type="range" id="c-y" min="0" max="1" step="0.001"></div>
       <div class="curseur"><label for="c-taille">Taille</label><output for="c-taille"></output><input type="range" id="c-taille" min="0.02" max="0.8" step="0.002"></div>
       <div class="curseur"><label for="c-rot">Rotation</label><output for="c-rot"></output><input type="range" id="c-rot" min="-180" max="180" step="1"></div>
     </div>
@@ -141,7 +144,7 @@
   <div class="barre" aria-label="Angle">
     <button data-angle="0">Face</button><button data-angle="3.1416">Dos</button><button data-angle="1.5708">Gauche</button><button data-angle="-1.5708">Droite</button>
   </div>
-  <div class="souris">Clic gauche : tourner · Molette : zoom · Clic droit : déplacer · Double-clic : placer le calque</div>
+  <div class="souris">Glisser un calque : le déplacer · Clic gauche ailleurs : tourner · Molette : zoom · Clic droit : déplacer la vue</div>
 </div>
 
 <script type="importmap">{ "imports": {
@@ -301,7 +304,9 @@ function majEdition() {
   const c = calques[actif]; el("edition").hidden = !c; if (!c) return;
   document.querySelectorAll("[data-texte]").forEach(n => n.hidden = c.type != "texte");
   if (c.type == "texte") { el("c-texte").value = c.texte; el("c-police").value = c.police; el("c-couleur").value = c.couleur; }
-  const p = c.place[genre]; el("c-taille").value = p.s; el("c-rot").value = p.r;
+  const p = c.place[genre]; el("c-taille").value = p.s; el("c-rot").value = p.r; el("c-x").value = p.x; el("c-y").value = p.y;
+  document.querySelector("output[for=c-x]").textContent = Math.round(p.x * 100) + " %";
+  document.querySelector("output[for=c-y]").textContent = Math.round(p.y * 100) + " %";
   document.querySelector("output[for=c-taille]").textContent = Math.round(p.s * 100) + " %";
   document.querySelector("output[for=c-rot]").textContent = p.r + "°";
 }
@@ -322,6 +327,8 @@ for (const nom in PRESETS) {
   b.onclick = () => { const c = calques[actif]; for (const g in habit) c.place[g] = { ...viser(g, nom), s: c.place[g].s, r: c.place[g].r }; toutPeindre(); };
   el("presets").append(b);
 }
+el("c-x").oninput = () => { calques[actif].place[genre].x = +el("c-x").value; peindre(genre); majEdition(); };
+el("c-y").oninput = () => { calques[actif].place[genre].y = +el("c-y").value; peindre(genre); majEdition(); };
 el("c-taille").oninput = () => { calques[actif].place[genre].s = +el("c-taille").value; peindre(genre); majEdition(); };
 el("c-rot").oninput = () => { calques[actif].place[genre].r = +el("c-rot").value; peindre(genre); majEdition(); };
 // couleurs du tissu
@@ -333,13 +340,45 @@ el("couleur").oninput = toutPeindre;
 // glisser une image n'importe où sur la page
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); if (e.dataTransfer.files[0]) chargerImage(e.dataTransfer.files[0]); });
-// double-clic sur le vêtement : le calque choisi s'y centre
-rendu.domElement.addEventListener("dblclick", ev => {
-  if (!calques[actif]) return;
+// point du vêtement sous la souris (coordonnées de texture), ou null
+function sous(ev) {
   const b = rendu.domElement.getBoundingClientRect();
   rayon.setFromCamera(new THREE.Vector2((ev.clientX - b.left) / b.width * 2 - 1, -(ev.clientY - b.top) / b.height * 2 + 1), camera);
-  const hit = rayon.intersectObject(habit[genre].mesh)[0]; if (!hit) return;
-  Object.assign(calques[actif].place[genre], { x: hit.uv.x, y: hit.uv.y }); peindre(genre);
+  const hit = rayon.intersectObject(habit[genre].mesh)[0];
+  return hit && hit.uv;
+}
+// calque sous ce point (le plus haut d'abord), en tenant compte de sa rotation
+function calqueSous(uv) {
+  for (let k = calques.length - 1; k >= 0; k--) {
+    const c = calques[k], p = c.place[genre], r = -p.r * Math.PI / 180, dx = uv.x - p.x, dy = uv.y - p.y;
+    const x = dx * Math.cos(r) - dy * Math.sin(r), y = dx * Math.sin(r) + dy * Math.cos(r);
+    if (Math.abs(x) <= p.s / 2 && Math.abs(y) <= p.s * c.asp / 2) return k;
+  }
+  return -1;
+}
+// glisser-déposer d'un calque sur le vêtement ; ailleurs, la souris fait tourner la vue comme avant
+let prise = null; // { k, dx, dy } : décalage entre la souris et le centre du calque
+rendu.domElement.addEventListener("pointerdown", ev => {
+  if (ev.button != 0) return;
+  const uv = sous(ev), k = uv ? calqueSous(uv) : -1; if (k < 0) return;
+  ev.stopImmediatePropagation(); // pas de rotation de la vue pendant qu'on déplace un calque
+  const p = calques[k].place[genre]; prise = { k, dx: p.x - uv.x, dy: p.y - uv.y };
+  if (actif != k) { actif = k; liste(); }
+  rendu.domElement.setPointerCapture(ev.pointerId); rendu.domElement.style.cursor = "grabbing";
+}, { capture: true });
+rendu.domElement.addEventListener("pointermove", ev => {
+  const uv = sous(ev);
+  if (!prise) { rendu.domElement.style.cursor = uv && calqueSous(uv) >= 0 ? "grab" : ""; return; }
+  if (!uv) return;
+  Object.assign(calques[prise.k].place[genre], { x: uv.x + prise.dx, y: uv.y + prise.dy }); peindre(genre); majEdition();
+});
+const lacher = () => { if (prise) { prise = null; rendu.domElement.style.cursor = "grab"; } };
+rendu.domElement.addEventListener("pointerup", lacher);
+rendu.domElement.addEventListener("pointercancel", lacher);
+// double-clic sur le vêtement : le calque choisi s'y centre
+rendu.domElement.addEventListener("dblclick", ev => {
+  const uv = sous(ev); if (!calques[actif] || !uv) return;
+  Object.assign(calques[actif].place[genre], { x: uv.x, y: uv.y }); peindre(genre); majEdition();
 });
 
 // --- Export : ressource FiveM add-on complète (homme + femme) ---
