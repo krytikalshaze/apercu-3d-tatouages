@@ -374,7 +374,9 @@ const nomSlot = k => { const z = slots[k].zone, n = slots.slice(0, k + 1).filter
 // Mesuré en jeu sur torse et bras (femme). Tête et jambes : pas encore mesurées, valeurs reprises du torse / des bras.
 // Bras : règles graduées en jeu sur le perso homme (la règle rouge de scale 0.1 fait ~60 % du tour du bras).
 // Tête (cou) : règles graduées en jeu sur les persos femme et homme (calib_cou, mêmes résultats) : une règle de scale 0.5 fait ~87 % du tour du cou ; hauteur juste.
-const JEU = [[2.0, 2.1], [1.75, 2.1], [6.2, 1.9], [6.2, 1.9], [8, 2.3], [8, 2.3]];
+// Tete, largeur corrigee 1.75 -> 1.65 (2026-12-07) : une compo pleine largeur en scale.x 0.571 laissait une bande de peau
+// a l'arriere du cou en jeu, 0.605 la refermait ; donc la grille fait le tour pour scale.x = 1/1.65.
+const JEU = [[2.0, 2.1], [1.65, 2.1], [6.2, 1.9], [6.2, 1.9], [8, 2.3], [8, 2.3]];
 const zoneEntiere = i => { const [kx, ky] = JEU[i]; return { x: 0.5, y: 0.5, s: 1 / ky, ex: ky / kx, ey: 1, r: 0 }; };
 function appliquer(k) {
   const { zone: i, etat: e } = slots[k], [kx, ky] = JEU[i];
