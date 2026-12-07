@@ -75,7 +75,10 @@
   .curseur input { grid-column: 1 / -1; width: 100%; accent-color: var(--encre); margin: 0; }
   .boutons { display: flex; gap: 6px; flex-wrap: wrap; }
   .boutons > * { flex: 1; }
-  pre#xml { margin: 0; font: 11.5px/1.5 ui-monospace, Consolas, monospace; background: var(--fond); border: 1px solid var(--trait);
+  #xml.faux { border-color: var(--alerte); }
+  #couture { color: var(--alerte); }
+  #couture:empty { display: none; }
+  #xml { width: 100%; resize: vertical; margin: 0; font: 11.5px/1.5 ui-monospace, Consolas, monospace; background: var(--fond); border: 1px solid var(--trait);
     border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; color: #b8c2d6; }
   details { border-top: 1px solid var(--trait); padding-top: 14px; }
   summary { cursor: pointer; font: 600 13px var(--titre); color: var(--doux); }
@@ -144,7 +147,8 @@
       <div class="curseur"><label for="pr">Rotation</label><output for="pr"></output><input type="range" id="pr" min="-180" max="180" step="1"></div>
     </div>
     <div class="boutons"><button id="raz" title="Le tatouage couvre toute la zone, comme un PNG exporté d'un modèle sans miroir">Remettre à zéro</button></div>
-    <label class="champ">Valeurs pour overlays.xml <pre id="xml"></pre></label>
+    <label class="champ">Valeurs pour overlays.xml (modifiables : tape ou colle tes valeurs) <textarea id="xml" rows="4" spellcheck="false"></textarea></label>
+    <p class="aide" id="couture"></p>
   </section>
 
   <section class="etape">
@@ -209,14 +213,33 @@ function texture(url, repete) {
   return t;
 }
 // Liste de tatouages (un par entrée d'overlays.xml) : plusieurs peuvent être sur la même zone (ex. dos + torse)
-const MAX = 10;
-const slotTex = Array.from({ length: MAX }, () => ({ value: vide }));
+// Pas de limite : le GPU n'offre que ~16 textures par shader, donc tous les tatouages sont rangés dans un atlas (une image)
+// que le shader lit en boucle ; la taille des tableaux (N) double quand il faut. shortcut: ~250 tatouages max (uniforms du GPU)
+let N = 8;
+const slotTex = [];
 const complet = { uppr: { value: vide }, lowr: { value: vide }, head: { value: vide } };
 const teinte = { value: new THREE.Vector3(1, 1, 1) };
 // Placement par tatouage, comme dans overlays.xml : centre (uvPos), taille (scale x/y), rotation ; sz = zone (-1 = libre)
-const zp = { value: slotTex.map(() => new THREE.Vector4(0.5, 0.5, 1, 1)) };
-const zr = { value: slotTex.map(() => 0) };
-const sz = { value: slotTex.map(() => -1) };
+const zp = { value: [] }, zr = { value: [] }, sz = { value: [] }, cel = { value: [] }; // cel = case du tatouage dans l'atlas (x, y, largeur, hauteur)
+const completer = () => { while (zp.value.length < N) { zp.value.push(new THREE.Vector4(0.5, 0.5, 1, 1)); zr.value.push(0); sz.value.push(-1); cel.value.push(new THREE.Vector4()); } };
+completer();
+const ATL = Math.min(4096, rendu.capabilities.maxTextureSize), BORD = 8, toile = document.createElement("canvas");
+toile.width = toile.height = ATL;
+const atlas = { value: new THREE.CanvasTexture(toile) };
+atlas.value.flipY = false; atlas.value.colorSpace = THREE.SRGBColorSpace; atlas.value.anisotropy = 8;
+let signature = "";
+function majAtlas() { // refait l'atlas seulement quand un tatouage est ajouté, chargé, remplacé ou retiré
+  const pleins = slotTex.map((t, k) => k).filter(k => { const im = slotTex[k].value.image; return im instanceof HTMLImageElement && im.complete && im.naturalWidth; });
+  const sig = pleins.map(k => k + ":" + slotTex[k].value.uuid).join();
+  if (sig == signature) return; signature = sig;
+  const col = Math.ceil(Math.sqrt(pleins.length)) || 1, cote = ATL / col, g = toile.getContext("2d");
+  g.clearRect(0, 0, ATL, ATL); cel.value.forEach(c => c.set(0, 0, 0, 0));
+  pleins.forEach((k, j) => { // bord transparent autour de chaque case : pas de bavure d'un tatouage sur l'autre
+    const x = (j % col) * cote + BORD, y = Math.floor(j / col) * cote + BORD, w = cote - 2 * BORD;
+    g.drawImage(slotTex[k].value.image, x, y, w, w); cel.value[k].set(x / ATL, y / ATL, w / ATL, w / ATL);
+  });
+  atlas.value.needsUpdate = true;
+}
 const slots = []; // { zone, etat: { x, y, s, ex, ey, r, asp } }
 
 const VS = `
@@ -225,25 +248,25 @@ varying vec2 vUv0; varying vec2 vZuv; varying float vZone; varying vec3 vN;
 void main() { vUv0 = uv0; vZuv = zuv; vZone = zone; vN = normalize(normalMatrix * normal);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const FS = `
-uniform sampler2D peau, complet, ${slotTex.map((_, k) => "t" + k).join(", ")}; uniform vec3 teinte;
-uniform vec4 zp[${MAX}]; uniform float zr[${MAX}]; uniform float sz[${MAX}];
+uniform sampler2D peau, complet, atlas; uniform vec3 teinte;
+uniform vec4 zp[N], cel[N]; uniform float zr[N]; uniform float sz[N];
 varying vec2 vUv0; varying vec2 vZuv; varying float vZone; varying vec3 vN;
-vec4 calque(sampler2D t, vec4 P, float rot, float zone, float z) {
-  if (abs(zone - z) > 0.5) return vec4(0.0);
-  float r = radians(rot);
-  vec2 d = vZuv - P.xy; d.x -= floor(d.x + 0.5); // la zone fait le tour du membre : on prend le chemin le plus court
-  d = vec2(cos(r) * d.x + sin(r) * d.y, -sin(r) * d.x + cos(r) * d.y);
-  vec2 p = d / P.zw + 0.5;
-  if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return vec4(0.0);
-  return texture2D(t, p);
-}
 void main() {
   vec3 base = texture2D(peau, vUv0).rgb, c = base * teinte;
   // pas d'encre sur les vêtements (jean bleu, ceinture noire) : on ne garde que les pixels couleur peau (rouge > bleu)
   float surPeau = smoothstep(0.01, 0.05, base.r - base.b);
   vec4 a = texture2D(complet, fract(vUv0)); c = mix(c, a.rgb, a.a * surPeau);
-  float z = floor(vZone + 0.5); vec4 e;
-  ${slotTex.map((_, k) => `e = calque(t${k}, zp[${k}], zr[${k}], sz[${k}], z); c = mix(c, e.rgb, e.a * surPeau);`).join("\n  ")}
+  float z = floor(vZone + 0.5);
+  for (int k = 0; k < N; k++) {
+    if (cel[k].z == 0.0 || abs(sz[k] - z) > 0.5) continue;
+    float r = radians(zr[k]);
+    vec2 d = vZuv - zp[k].xy; d.x -= floor(d.x + 0.5); // la zone fait le tour du membre : on prend le chemin le plus court
+    d = vec2(cos(r) * d.x + sin(r) * d.y, -sin(r) * d.x + cos(r) * d.y);
+    vec2 p = d / zp[k].zw + 0.5;
+    if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) continue;
+    vec4 e = texture2D(atlas, cel[k].xy + p * cel[k].zw);
+    c = mix(c, e.rgb, e.a * surPeau);
+  }
   vec3 n = normalize(vN);
   float l = 0.35 + 0.55 * max(dot(n, normalize(vec3(0.4, 0.7, 0.8))), 0.0) + 0.25 * max(dot(n, normalize(vec3(-0.6, 0.2, -0.7))), 0.0);
   gl_FragColor = vec4(c * l, 1.0);
@@ -252,7 +275,7 @@ void main() {
 
 function tableau(b64, Type) { const s = atob(b64), o = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i); return new Type(o.buffer); }
 
-const groupes = {};
+const groupes = {}, materiaux = [];
 for (const genre in DONNEES) {
   const g = new THREE.Group();
   for (const part in DONNEES[genre]) {
@@ -263,9 +286,9 @@ for (const genre in DONNEES) {
     geo.setAttribute("zuv", new THREE.BufferAttribute(tableau(d.zuv, Float32Array), 2));
     geo.setAttribute("zone", new THREE.BufferAttribute(tableau(d.zone, Float32Array), 1));
     geo.setIndex(new THREE.BufferAttribute(tableau(d.idx, Uint32Array), 1));
-    const u = { peau: { value: texture(d.peau, true) }, complet: complet[part] || { value: vide }, teinte, zp, zr, sz };
-    slotTex.forEach((t, k) => u["t" + k] = t);
-    g.add(new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide })));
+    const u = { peau: { value: texture(d.peau, true) }, complet: complet[part] || { value: vide }, teinte, zp, zr, sz, cel, atlas };
+    const m = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: FS, side: THREE.DoubleSide, defines: { N } });
+    materiaux.push(m); g.add(new THREE.Mesh(geo, m));
   }
   groupes[genre] = g;
 }
@@ -344,20 +367,34 @@ function appliquer(k) {
     el("px").value = e.x; el("py").value = e.y; el("ps").value = e.s; el("pex").value = e.ex; el("pey").value = e.ey; el("pr").value = e.r;
     const [sx, sy] = echelle(e);
     const g = (i >= 2 ? 1 - e.x : e.x) - e.s * e.ex * kx / 2, couture = g < 0 || g + e.s * e.ex * kx > 1;
-    el("xml").textContent = `<uvPos x="${r3(e.x)}" y="${r3(e.y)}" />\n<scale x="${r3(sx)}" y="${r3(sy)}" />\n<rotation value="${Math.round(e.r)}" />\n<zone>${XML[i]}</zone>`
-      + (couture ? `\n\n⚠ Passe sur la couture de la zone : ${e.r ? "remets la rotation à 0, sinon il sera coupé au milieu en jeu." : "l'export le coupera en 2 morceaux (_a, _b) pour qu'il ne soit pas coupé en jeu."}` : "");
+    if (document.activeElement != el("xml")) // ne pas réécrire pendant que l'utilisateur tape
+      el("xml").value = `<uvPos x="${r3(e.x)}" y="${r3(e.y)}" />\n<scale x="${r3(sx)}" y="${r3(sy)}" />\n<rotation value="${r3(e.r)}" />\n<zone>${XML[i]}</zone>`;
+    el("couture").textContent = (couture ? `⚠ Passe sur la couture de la zone : ${e.r ? "remets la rotation à 0, sinon il sera coupé au milieu en jeu." : "l'export le coupera en 2 morceaux (_a, _b) pour qu'il ne soit pas coupé en jeu."}` : "");
     sorties();
   }
 }
 const FORMATS = { px: v => Math.round(v * 100) + " %", py: v => Math.round(v * 100) + " %", ps: v => (+v).toFixed(2), pex: v => "×" + (+v).toFixed(2), pey: v => "×" + (+v).toFixed(2), pr: v => v + "°" };
 const sorties = () => { for (const id in FORMATS) document.querySelector(`output[for=${id}]`).textContent = FORMATS[id](el(id).value); };
 zsel.onchange = () => appliquer(+zsel.value);
+// Valeurs tapées ou collées depuis un overlays.xml : uvPos, scale, rotation ; la zone reste celle de la case
+const lireXml = t => { const n = re => parseFloat((t.match(re) || [])[1]);
+  return { x: n(/uvPos[^>]*\bx="([^"]+)"/), y: n(/uvPos[^>]*\by="([^"]+)"/), sx: n(/scale[^>]*\bx="([^"]+)"/), sy: n(/scale[^>]*\by="([^"]+)"/), r: n(/rotation[^>]*\bvalue="([^"]+)"/) }; };
+el("xml").oninput = () => {
+  const v = lireXml(el("xml").value), k = +zsel.value, e = slots[k].etat;
+  const ok = Object.values(v).every(isFinite) && v.sx > 0 && v.sy > 0;
+  el("xml").classList.toggle("faux", !ok); if (!ok) return;
+  Object.assign(e, { x: v.x, y: v.y, r: v.r, ex: v.sx / e.s, ey: v.sy / (e.s * e.asp) }); // inverse d'echelle()
+  appliquer(k);
+};
+el("xml").onblur = () => { el("xml").classList.remove("faux"); appliquer(+zsel.value); }; // remet le texte au propre
 for (const [id, cle] of [["px", "x"], ["py", "y"], ["ps", "s"], ["pex", "ex"], ["pey", "ey"], ["pr", "r"]])
   el(id).oninput = () => { slots[zsel.value].etat[cle] = +el(id).value; appliquer(+zsel.value); };
 el("raz").onclick = () => { const k = +zsel.value; Object.assign(slots[k].etat, zoneEntiere(slots[k].zone)); appliquer(k); };
 
 function ajouterSlot(zone) {
-  const k = slots.length; if (k >= MAX) return false;
+  const k = slots.length;
+  if (k >= N) { N *= 2; completer(); materiaux.forEach(m => { m.defines.N = N; m.needsUpdate = true; }); } // recompile avec des tableaux 2x plus grands
+  slotTex.push({ value: vide });
   slots.push({ zone, etat: { ...zoneEntiere(zone), asp: 1 } });
   sz.value[k] = zone;
   zsel.add(new Option(nomSlot(k), k));
@@ -371,7 +408,7 @@ function ajouterSlot(zone) {
 }
 ZONES.forEach((n, i) => { ajouterSlot(i); el("nzone").add(new Option(n, i)); });
 el("ajout").onclick = () => {
-  if (!ajouterSlot(+el("nzone").value)) return alert(`Maximum ${MAX} tatouages.`);
+  ajouterSlot(+el("nzone").value);
   zsel.value = slots.length - 1; appliquer(+zsel.value);
 };
 
@@ -620,7 +657,7 @@ document.querySelectorAll("#seg-genre button").forEach(b => b.onclick = () => {
   el("peaux").append(b);
 });
 taille(); afficher("Homme");
-rendu.setAnimationLoop(() => rendu.render(scene, camera));
+rendu.setAnimationLoop(() => { majAtlas(); rendu.render(scene, camera); });
 window.__apercu = { aExporter, scene, slotTex, slots, complet, THREE, texture, appliquer, ajouterSlot };
 </script>
 </body>
